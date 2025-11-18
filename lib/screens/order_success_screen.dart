@@ -161,10 +161,14 @@ class _OrderSuccessScreenState extends State<OrderSuccessScreen>
                   ),
                   child: ElevatedButton(
                     onPressed: () {
-                      Navigator.of(context).pushAndRemoveUntil(
+
+                      Navigator.pushReplacement(
+                        context,
                         MaterialPageRoute(builder: (context) => const HomeScreen()),
-                        (Route<dynamic> route) => false,
                       );
+
+
+
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.transparent,

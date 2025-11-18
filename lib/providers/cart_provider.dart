@@ -30,7 +30,9 @@ class CartItem {
       quantity: json['quantity'],
     );
   }
+
 }
+
 
 class CartProvider with ChangeNotifier {
   List<CartItem> _items = [];
@@ -46,6 +48,15 @@ class CartProvider with ChangeNotifier {
     // This 'fold' is a cleaner way to sum a list.
     return _items.fold(0, (total, item) => total + item.quantity);
   }
+
+  int getQuantity(String id) {
+    final item = _items.firstWhere(
+          (item) => item.id == id,
+      orElse: () => CartItem(id: id, name: '', price: 0, quantity: 0),
+    );
+    return item.quantity;
+  }
+
 
   double get subtotal {
     double total = 0.0;

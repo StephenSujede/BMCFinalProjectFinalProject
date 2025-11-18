@@ -1,5 +1,6 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:sample_demo/screens/auth_wrapper.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -78,22 +79,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   // 6. This is the "Logout" logic
-    Future<void> _signOut() async {
-    // 2. Get the Navigator *before* the async call
-    //    (This avoids a "don't use BuildContext" warning)
-    final navigator = Navigator.of(context);
-    
-    // 3. This is your existing code
-    await _auth.signOut();
-    
-    // 4. --- THIS IS THE FIX ---
-    //    After signing out, pop all screens until we are
-    //    back at the very first screen (which is our AuthWrapper).
-    //    The AuthWrapper will then correctly show the LoginScreen.
-    navigator.popUntil((route) => route.isFirst);
+  Future<void> _signOut() async {
+    await FirebaseAuth.instance.signOut();
+
+    Navigator.pushAndRemoveUntil(
+        context,
+        MaterialPageRoute(builder: (context) => const AuthWrapper()),
+            (route) => false,
+        );
   }
 
-@override
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(

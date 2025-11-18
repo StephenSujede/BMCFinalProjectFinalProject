@@ -32,8 +32,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   String _userRole = 'user';
   final User? _currentUser = FirebaseAuth.instance.currentUser;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
-  
-  // Animation controller for the speed dial
+
   late AnimationController _animationController;
   late Animation<double> _buttonAnimation;
   late Animation<double> _translateButton;
@@ -43,20 +42,36 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   String _selectedSortBy = 'newest';
+  String _selectedCategory = 'All'; // NEW: Category filter
   RangeValues _priceRange = const RangeValues(0, 10000);
   final double _maxPrice = 10000;
+
+  // NEW: Categories list
+  final List<String> _categories = [
+    'All',
+    'Wine',
+    'Whiskey',
+    'Vodka',
+    'Rum',
+    'Gin',
+    'Tequila',
+    'Brandy',
+    'Beer',
+    'Champagne',
+    'Liqueur',
+    'Other',
+  ];
 
   @override
   void initState() {
     super.initState();
     _fetchUserRole();
-    
-    // Initialize animation controller
+
     _animationController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 300),
     );
-    
+
     _buttonAnimation = Tween<double>(
       begin: 0.0,
       end: 1.0,
@@ -64,7 +79,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
       parent: _animationController,
       curve: Curves.easeInOut,
     ));
-    
+
     _translateButton = Tween<double>(
       begin: 80.0,
       end: 0.0,
@@ -127,7 +142,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ),
             child: Column(
               children: [
-                // Handle bar
                 Container(
                   margin: const EdgeInsets.only(top: 12, bottom: 8),
                   width: 40,
@@ -137,8 +151,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                
-                // Header
+
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
                   child: Row(
@@ -174,16 +187,15 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     ],
                   ),
                 ),
-                
+
                 const Divider(height: 1),
-                
+
                 Expanded(
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.all(24),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Sort By Section
                         Text(
                           'Sort By',
                           style: GoogleFonts.lato(
@@ -204,10 +216,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                             _buildFilterChip('Name: Z-A', 'name_desc', setModalState),
                           ],
                         ),
-                        
+
                         const SizedBox(height: 32),
-                        
-                        // Price Range Section
+
                         Text(
                           'Price Range',
                           style: GoogleFonts.lato(
@@ -255,8 +266,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     ),
                   ),
                 ),
-                
-                // Apply Button
+
                 Container(
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
@@ -274,9 +284,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     height: 56,
                     child: ElevatedButton(
                       onPressed: () {
-                        setState(() {
-                          // Apply filters
-                        });
+                        setState(() {});
                         Navigator.pop(context);
                       },
                       style: ElevatedButton.styleFrom(
@@ -337,34 +345,58 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     );
   }
 
+  // NEW: Method to count products by category
+  Map<String, int> _getCategoryCounts(List<QueryDocumentSnapshot> products) {
+    Map<String, int> counts = {};
+    for (var category in _categories) {
+      counts[category] = 0;
+    }
+
+    for (var product in products) {
+      final data = product.data() as Map<String, dynamic>;
+      final category = data['category'] ?? 'Other';
+
+      counts['All'] = (counts['All'] ?? 0) + 1;
+
+      if (counts.containsKey(category)) {
+        counts[category] = (counts[category] ?? 0) + 1;
+      }
+    }
+
+    return counts;
+  }
+
   List<QueryDocumentSnapshot> _filterAndSortProducts(List<QueryDocumentSnapshot> products) {
     var filteredProducts = products.where((doc) {
       final data = doc.data() as Map<String, dynamic>;
       final name = (data['name'] ?? '').toString().toLowerCase();
       final description = (data['description'] ?? '').toString().toLowerCase();
       final price = (data['price'] ?? 0).toDouble();
-      
-      // Search filter
+      final category = (data['category'] ?? '').toString();
+
       if (_searchQuery.isNotEmpty) {
         final query = _searchQuery.toLowerCase();
         if (!name.contains(query) && !description.contains(query)) {
           return false;
         }
       }
-      
-      // Price filter
+
+      // NEW: Category filter
+      if (_selectedCategory != 'All' && category != _selectedCategory) {
+        return false;
+      }
+
       if (price < _priceRange.start || price > _priceRange.end) {
         return false;
       }
-      
+
       return true;
     }).toList();
 
-    // Sort products
     filteredProducts.sort((a, b) {
       final aData = a.data() as Map<String, dynamic>;
       final bData = b.data() as Map<String, dynamic>;
-      
+
       switch (_selectedSortBy) {
         case 'price_low':
           return (aData['price'] ?? 0).compareTo(bData['price'] ?? 0);
@@ -389,8 +421,77 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
   int _getActiveFilterCount() {
     int count = 0;
     if (_selectedSortBy != 'newest') count++;
+    if (_selectedCategory != 'All') count++; // NEW: Count category filter
     if (_priceRange.start > 0 || _priceRange.end < _maxPrice) count++;
     return count;
+  }
+
+  // NEW: Category chip builder
+  Widget _buildCategoryChip(String category, int count, bool isSelected) {
+    return GestureDetector(
+      onTap: () {
+        setState(() {
+          _selectedCategory = category;
+        });
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        decoration: BoxDecoration(
+          gradient: isSelected
+              ? LinearGradient(
+            colors: [kDeepBurgundy, kDeepBurgundy.withOpacity(0.8)],
+          )
+              : null,
+          color: isSelected ? null : kCreamWhite,
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(
+            color: isSelected ? kDeepBurgundy : kSoftGray,
+            width: isSelected ? 2 : 1,
+          ),
+          boxShadow: isSelected
+              ? [
+            BoxShadow(
+              color: kDeepBurgundy.withOpacity(0.3),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ]
+              : null,
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              category,
+              style: GoogleFonts.lato(
+                fontSize: 14,
+                fontWeight: isSelected ? FontWeight.w700 : FontWeight.w600,
+                color: isSelected ? Colors.white : kCharcoal,
+                letterSpacing: 0.3,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? Colors.white.withOpacity(0.25)
+                    : kChampagneGold.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                count.toString(),
+                style: GoogleFonts.lato(
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                  color: isSelected ? Colors.white : kDeepBurgundy,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
@@ -409,7 +510,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
             ),
             const SizedBox(height: 2),
             Text(
-              'FOXSLY WINES & SPIRITS',
+              'FOXSLY VINEYARD VIEW',
               style: GoogleFonts.lato(
                 fontSize: 10,
                 fontWeight: FontWeight.w400,
@@ -498,7 +599,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                 ),
                 child: Row(
                   children: [
-                    // Search Bar
                     Expanded(
                       child: Container(
                         height: 48,
@@ -528,18 +628,18 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                             ),
                             suffixIcon: _searchQuery.isNotEmpty
                                 ? IconButton(
-                                    icon: Icon(
-                                      Icons.clear,
-                                      color: kCharcoal.withOpacity(0.5),
-                                      size: 20,
-                                    ),
-                                    onPressed: () {
-                                      _searchController.clear();
-                                      setState(() {
-                                        _searchQuery = '';
-                                      });
-                                    },
-                                  )
+                              icon: Icon(
+                                Icons.clear,
+                                color: kCharcoal.withOpacity(0.5),
+                                size: 20,
+                              ),
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() {
+                                  _searchQuery = '';
+                                });
+                              },
+                            )
                                 : null,
                             border: InputBorder.none,
                             contentPadding: const EdgeInsets.symmetric(vertical: 12),
@@ -547,10 +647,9 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                         ),
                       ),
                     ),
-                    
+
                     const SizedBox(width: 12),
-                    
-                    // Filter Button
+
                     Stack(
                       children: [
                         Container(
@@ -598,8 +697,8 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   ],
                 ),
               ),
-              
-              // Elegant header section
+
+              // Header section
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
@@ -651,7 +750,51 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                   ],
                 ),
               ),
-              
+
+              // NEW: Category Filter Section
+              StreamBuilder<QuerySnapshot>(
+                stream: FirebaseFirestore.instance
+                    .collection('products')
+                    .snapshots(),
+                builder: (context, snapshot) {
+                  if (!snapshot.hasData) {
+                    return const SizedBox.shrink();
+                  }
+
+                  final allProducts = snapshot.data!.docs;
+                  final categoryCounts = _getCategoryCounts(allProducts);
+
+                  return Container(
+                    height: 70,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      boxShadow: [
+                        BoxShadow(
+                          color: kCharcoal.withOpacity(0.05),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                    child: ListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                      itemCount: _categories.length,
+                      itemBuilder: (context, index) {
+                        final category = _categories[index];
+                        final count = categoryCounts[category] ?? 0;
+                        final isSelected = _selectedCategory == category;
+
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 10),
+                          child: _buildCategoryChip(category, count, isSelected),
+                        );
+                      },
+                    ),
+                  );
+                },
+              ),
+
               // Product grid
               Expanded(
                 child: StreamBuilder<QuerySnapshot>(
@@ -722,7 +865,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
 
                     final allProducts = snapshot.data!.docs;
                     final filteredProducts = _filterAndSortProducts(allProducts);
-                    
+
                     if (filteredProducts.isEmpty) {
                       return Center(
                         child: Column(
@@ -772,11 +915,14 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                           productName: productData['name'] ?? '',
                           price: (productData['price'] ?? 0).toDouble(),
                           imageUrl: productData['imageUrl'] ?? '',
+                          category: productData['category'],
+                          alcoholContent: productData['alcoholContent'],
+                          volume: productData['volume'],
                           onTap: () {
                             Navigator.of(context).push(
                               MaterialPageRoute(
                                 builder: (context) => ProductDetailScreen(
-                                  productData: productData,
+                                  product: productData,
                                   productId: productDoc.id,
                                 ),
                               ),
@@ -790,8 +936,7 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
               ),
             ],
           ),
-          
-          // Speed Dial Menu Overlay
+
           if (_isMenuOpen)
             GestureDetector(
               onTap: _toggleMenu,
@@ -805,7 +950,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          // Notification Icon Button
           AnimatedBuilder(
             animation: _animationController,
             builder: (context, child) {
@@ -817,27 +961,26 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     opacity: _buttonAnimation.value,
                     child: _isMenuOpen
                         ? _buildSpeedDialButton(
-                            icon: Icons.notifications_outlined,
-                            label: 'Notifications',
-                            onPressed: () {
-                              _toggleMenu();
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (context) => const NotificationsScreen(),
-                                ),
-                              );
-                            },
-                          )
+                      icon: Icons.notifications_outlined,
+                      label: 'Notifications',
+                      onPressed: () {
+                        _toggleMenu();
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (context) => const NotificationsScreen(),
+                          ),
+                        );
+                      },
+                    )
                         : const SizedBox.shrink(),
                   ),
                 ),
               );
             },
           ),
-          
+
           if (_isMenuOpen) const SizedBox(height: 12),
-          
-          // Orders Icon Button
+
           AnimatedBuilder(
             animation: _animationController,
             builder: (context, child) {
@@ -849,27 +992,26 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     opacity: _buttonAnimation.value,
                     child: _isMenuOpen
                         ? _buildSpeedDialButton(
-                            icon: Icons.receipt_long_outlined,
-                            label: 'My Orders',
-                            onPressed: () {
-                              _toggleMenu();
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (context) => const OrderHistoryScreen(),
-                                ),
-                              );
-                            },
-                          )
+                      icon: Icons.receipt_long_outlined,
+                      label: 'My Orders',
+                      onPressed: () {
+                        _toggleMenu();
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (context) => const OrderHistoryScreen(),
+                          ),
+                        );
+                      },
+                    )
                         : const SizedBox.shrink(),
                   ),
                 ),
               );
             },
           ),
-          
+
           if (_isMenuOpen) const SizedBox(height: 12),
-          
-          // Admin Panel Button (if admin)
+
           if (_userRole == 'admin')
             AnimatedBuilder(
               animation: _animationController,
@@ -882,28 +1024,27 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       opacity: _buttonAnimation.value,
                       child: _isMenuOpen
                           ? _buildSpeedDialButton(
-                              icon: Icons.admin_panel_settings_outlined,
-                              label: 'Admin Panel',
-                              color: kDeepBurgundy,
-                              onPressed: () {
-                                _toggleMenu();
-                                Navigator.of(context).push(
-                                  MaterialPageRoute(
-                                    builder: (context) => const AdminPanelScreen(),
-                                  ),
-                                );
-                              },
-                            )
+                        icon: Icons.admin_panel_settings_outlined,
+                        label: 'Admin Panel',
+                        color: kDeepBurgundy,
+                        onPressed: () {
+                          _toggleMenu();
+                          Navigator.of(context).push(
+                            MaterialPageRoute(
+                              builder: (context) => const AdminPanelScreen(),
+                            ),
+                          );
+                        },
+                      )
                           : const SizedBox.shrink(),
                     ),
                   ),
                 );
               },
             ),
-          
+
           if (_isMenuOpen && _userRole == 'admin') const SizedBox(height: 12),
-          
-          // Profile Icon Button
+
           AnimatedBuilder(
             animation: _animationController,
             builder: (context, child) {
@@ -915,27 +1056,26 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                     opacity: _buttonAnimation.value,
                     child: _isMenuOpen
                         ? _buildSpeedDialButton(
-                            icon: Icons.person_outline,
-                            label: 'Profile',
-                            onPressed: () {
-                              _toggleMenu();
-                              Navigator.of(context).push(
-                                MaterialPageRoute(
-                                  builder: (context) => const ProfileScreen(),
-                                ),
-                              );
-                            },
-                          )
+                      icon: Icons.person_outline,
+                      label: 'Profile',
+                      onPressed: () {
+                        _toggleMenu();
+                        Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (context) => const ProfileScreen(),
+                          ),
+                        );
+                      },
+                    )
                         : const SizedBox.shrink(),
                   ),
                 ),
               );
             },
           ),
-          
+
           if (_isMenuOpen) const SizedBox(height: 12),
-          
-          // Customer Support Button (for users only)
+
           if (_userRole == 'user')
             AnimatedBuilder(
               animation: _animationController,
@@ -948,43 +1088,42 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
                       opacity: _buttonAnimation.value,
                       child: _isMenuOpen
                           ? StreamBuilder<DocumentSnapshot>(
-                              stream: _firestore.collection('chats').doc(_currentUser!.uid).snapshots(),
-                              builder: (context, snapshot) {
-                                int unreadCount = 0;
-                                if (snapshot.hasData && snapshot.data!.exists) {
-                                  final data = snapshot.data!.data();
-                                  if (data != null) {
-                                    unreadCount = (data as Map<String, dynamic>)['unreadByUserCount'] ?? 0;
-                                  }
-                                }
-                                
-                                return _buildSpeedDialButton(
-                                  icon: Icons.support_agent,
-                                  label: 'Contact Admin',
-                                  badge: unreadCount > 0 ? unreadCount : null,
-                                  onPressed: () {
-                                    _toggleMenu();
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute(
-                                        builder: (context) => ChatScreen(
-                                          chatRoomId: _currentUser!.uid,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                );
-                              },
-                            )
+                        stream: _firestore.collection('chats').doc(_currentUser!.uid).snapshots(),
+                        builder: (context, snapshot) {
+                          int unreadCount = 0;
+                          if (snapshot.hasData && snapshot.data!.exists) {
+                            final data = snapshot.data!.data();
+                            if (data != null) {
+                              unreadCount = (data as Map<String, dynamic>)['unreadByUserCount'] ?? 0;
+                            }
+                          }
+
+                          return _buildSpeedDialButton(
+                            icon: Icons.support_agent,
+                            label: 'Contact Admin',
+                            badge: unreadCount > 0 ? unreadCount : null,
+                            onPressed: () {
+                              _toggleMenu();
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (context) => ChatScreen(
+                                    chatRoomId: _currentUser!.uid,
+                                  ),
+                                ),
+                              );
+                            },
+                          );
+                        },
+                      )
                           : const SizedBox.shrink(),
                     ),
                   ),
                 );
               },
             ),
-          
+
           if (_isMenuOpen) const SizedBox(height: 16),
-          
-          // Main Burger Menu Button
+
           FloatingActionButton(
             backgroundColor: kDeepBurgundy,
             foregroundColor: Colors.white,
@@ -1018,7 +1157,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Label
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
           decoration: BoxDecoration(
@@ -1043,7 +1181,6 @@ class _HomeScreenState extends State<HomeScreen> with SingleTickerProviderStateM
           ),
         ),
         const SizedBox(width: 12),
-        // Icon Button
         Stack(
           clipBehavior: Clip.none,
           children: [

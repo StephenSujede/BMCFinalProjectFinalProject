@@ -4,7 +4,6 @@ import 'firebase_options.dart';
 import 'package:flutter_native_splash/flutter_native_splash.dart';
 import 'package:sample_demo/screens/auth_wrapper.dart';
 import 'package:sample_demo/providers/cart_provider.dart';
-import 'package:sample_demo/providers/cellar_provider.dart'; // NEW
 import 'package:provider/provider.dart';
 import 'package:google_fonts/google_fonts.dart';
 
@@ -24,15 +23,10 @@ void main() async {
   final cartProvider = CartProvider();
   cartProvider.initializeAuthListener();
 
-  // NEW: Initialize CellarProvider
-  final cellarProvider = CellarProvider();
-  cellarProvider.initializeAuthListener();
-
   runApp(
     MultiProvider( // Changed from ChangeNotifierProvider.value
       providers: [
         ChangeNotifierProvider.value(value: cartProvider),
-        ChangeNotifierProvider.value(value: cellarProvider), // NEW
       ],
       child: const MyApp(),
     ),

@@ -11,6 +11,7 @@ class AdminOrderScreen extends StatefulWidget {
 
 class _AdminOrderScreenState extends State<AdminOrderScreen> {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
+  String _selectedStatus = 'All'; // Track the currently selected filter
 
   Future<void> _updateOrderStatus(String orderId, String newStatus, String userId) async {
     try {
@@ -54,7 +55,7 @@ class _AdminOrderScreenState extends State<AdminOrderScreen> {
       context: context,
       builder: (dialogContext) {
         const statuses = ['Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
-        
+
         return Dialog(
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           child: Container(
@@ -181,6 +182,39 @@ class _AdminOrderScreenState extends State<AdminOrderScreen> {
     }
   }
 
+  // Method to count orders by status
+  Map<String, int> _countOrdersByStatus(List<QueryDocumentSnapshot> orders) {
+    Map<String, int> counts = {
+      'All': orders.length,
+      'Pending': 0,
+      'Processing': 0,
+      'Shipped': 0,
+      'Delivered': 0,
+      'Cancelled': 0,
+    };
+
+    for (var order in orders) {
+      final orderData = order.data() as Map<String, dynamic>;
+      final String status = orderData['status'] ?? 'Unknown';
+      if (counts.containsKey(status)) {
+        counts[status] = counts[status]! + 1;
+      }
+    }
+
+    return counts;
+  }
+
+  // Method to filter orders based on selected status
+  List<QueryDocumentSnapshot> _filterOrders(List<QueryDocumentSnapshot> orders) {
+    if (_selectedStatus == 'All') {
+      return orders;
+    }
+    return orders.where((order) {
+      final orderData = order.data() as Map<String, dynamic>;
+      return orderData['status'] == _selectedStatus;
+    }).toList();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -218,135 +252,230 @@ class _AdminOrderScreenState extends State<AdminOrderScreen> {
           if (snapshot.hasError) {
             return Center(child: Text('Error: ${snapshot.error}'));
           }
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-            return Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.inbox, size: 80, color: Colors.grey.shade400),
-                  const SizedBox(height: 16),
-                  Text(
-                    'No orders found',
-                    style: TextStyle(fontSize: 18, color: Colors.grey.shade600),
-                  ),
-                ],
+
+          final allOrders = snapshot.data?.docs ?? [];
+          final statusCounts = _countOrdersByStatus(allOrders);
+          final filteredOrders = _filterOrders(allOrders);
+
+          return Column(
+            children: [
+              // Status Filter Chips
+              Container(
+                height: 80,
+                color: Colors.white,
+                child: ListView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+                  children: [
+                    _buildStatusChip('All', statusCounts['All']!, Icons.list_alt),
+                    _buildStatusChip('Pending', statusCounts['Pending']!, Icons.hourglass_empty),
+                    _buildStatusChip('Processing', statusCounts['Processing']!, Icons.autorenew),
+                    _buildStatusChip('Shipped', statusCounts['Shipped']!, Icons.local_shipping),
+                    _buildStatusChip('Delivered', statusCounts['Delivered']!, Icons.check_circle),
+                    _buildStatusChip('Cancelled', statusCounts['Cancelled']!, Icons.cancel),
+                  ],
+                ),
               ),
-            );
-          }
 
-          final orders = snapshot.data!.docs;
+              const Divider(height: 1),
 
-          return ListView.builder(
-            padding: const EdgeInsets.all(16),
-            itemCount: orders.length,
-            itemBuilder: (context, index) {
-              final order = orders[index];
-              final orderData = order.data() as Map<String, dynamic>;
-
-              final Timestamp? timestamp = orderData['createdAt'];
-              final String formattedDate = timestamp != null
-                  ? DateFormat('MMM dd, yyyy hh:mm a').format(timestamp.toDate())
-                  : 'No date';
-
-              final String status = orderData['status'] ?? 'Unknown';
-              final double totalPrice = (orderData['totalPrice'] ?? 0.0) as double;
-              final String userId = orderData['userId'] ?? 'Unknown User';
-
-              return GestureDetector(
-                onTap: () {
-                  _showStatusDialog(order.id, status, userId);
-                },
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 16),
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withOpacity(0.08),
-                        blurRadius: 12,
-                        offset: const Offset(0, 4),
+              // Orders List
+              Expanded(
+                child: filteredOrders.isEmpty
+                    ? Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.inbox, size: 80, color: Colors.grey.shade400),
+                      const SizedBox(height: 16),
+                      Text(
+                        _selectedStatus == 'All'
+                            ? 'No orders found'
+                            : 'No $_selectedStatus orders',
+                        style: TextStyle(fontSize: 18, color: Colors.grey.shade600),
                       ),
                     ],
                   ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
+                )
+                    : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: filteredOrders.length,
+                  itemBuilder: (context, index) {
+                    final order = filteredOrders[index];
+                    final orderData = order.data() as Map<String, dynamic>;
+
+                    final Timestamp? timestamp = orderData['createdAt'];
+                    final String formattedDate = timestamp != null
+                        ? DateFormat('MMM dd, yyyy hh:mm a').format(timestamp.toDate())
+                        : 'No date';
+
+                    final String status = orderData['status'] ?? 'Unknown';
+                    final double totalPrice = (orderData['totalPrice'] ?? 0.0) as double;
+                    final String userId = orderData['userId'] ?? 'Unknown User';
+
+                    return GestureDetector(
+                      onTap: () {
+                        _showStatusDialog(order.id, status, userId);
+                      },
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 16),
+                        padding: const EdgeInsets.all(20),
+                        decoration: BoxDecoration(
+                          color: Colors.white,
+                          borderRadius: BorderRadius.circular(16),
+                          boxShadow: [
+                            BoxShadow(
+                              color: Colors.black.withOpacity(0.08),
+                              blurRadius: 12,
+                              offset: const Offset(0, 4),
+                            ),
+                          ],
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  'Order #${order.id.substring(0, 8)}',
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 16,
-                                    color: Color(0xFF2C1810),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Order #${order.id.substring(0, 8)}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
+                                          color: Color(0xFF2C1810),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 4),
+                                      Text(
+                                        userId,
+                                        style: TextStyle(
+                                          color: Colors.grey.shade600,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                                const SizedBox(height: 4),
-                                Text(
-                                  userId,
-                                  style: TextStyle(
-                                    color: Colors.grey.shade600,
-                                    fontSize: 13,
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  decoration: BoxDecoration(
+                                    color: _getStatusColor(status),
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                  child: Text(
+                                    status,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.bold,
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
-                          ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: _getStatusColor(status),
-                              borderRadius: BorderRadius.circular(20),
+                            const SizedBox(height: 16),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Row(
+                                  children: [
+                                    Icon(Icons.calendar_today, size: 16, color: Colors.grey.shade600),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      formattedDate,
+                                      style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
+                                    ),
+                                  ],
+                                ),
+                                Text(
+                                  '₱${totalPrice.toStringAsFixed(2)}',
+                                  style: const TextStyle(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFFD4AF37),
+                                  ),
+                                ),
+                              ],
                             ),
-                            child: Text(
-                              status,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                      const SizedBox(height: 16),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(Icons.calendar_today, size: 16, color: Colors.grey.shade600),
-                              const SizedBox(width: 8),
-                              Text(
-                                formattedDate,
-                                style: TextStyle(color: Colors.grey.shade600, fontSize: 13),
-                              ),
-                            ],
-                          ),
-                          Text(
-                            '₱${totalPrice.toStringAsFixed(2)}',
-                            style: const TextStyle(
-                              fontSize: 18,
-                              fontWeight: FontWeight.bold,
-                              color: Color(0xFFD4AF37),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                    );
+                  },
                 ),
-              );
-            },
+              ),
+            ],
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildStatusChip(String status, int count, IconData icon) {
+    final bool isSelected = _selectedStatus == status;
+    final Color chipColor = status == 'All'
+        ? const Color(0xFF2C1810)
+        : _getStatusColor(status);
+
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: FilterChip(
+        selected: isSelected,
+        label: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              icon,
+              size: 18,
+              color: isSelected ? Colors.white : chipColor,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              status,
+              style: TextStyle(
+                color: isSelected ? Colors.white : const Color(0xFF2C1810),
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+              decoration: BoxDecoration(
+                color: isSelected
+                    ? Colors.white.withOpacity(0.3)
+                    : chipColor.withOpacity(0.2),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                count.toString(),
+                style: TextStyle(
+                  color: isSelected ? Colors.white : chipColor,
+                  fontSize: 12,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ],
+        ),
+        backgroundColor: Colors.white,
+        selectedColor: chipColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(25),
+          side: BorderSide(
+            color: isSelected ? chipColor : Colors.grey.shade300,
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        onSelected: (selected) {
+          setState(() {
+            _selectedStatus = status;
+          });
+        },
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       ),
     );
   }
